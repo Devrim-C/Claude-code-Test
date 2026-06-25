@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quittungsscanner - Buchhaltungshilfe</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="header-content">
+      <h1>Quittungsscanner</h1>
+      <p>Quittungen scannen, automatisch kategorisieren, Buchhaltung vereinfachen</p>
+    </div>
+  </header>
+
+  <nav>
+    <button class="nav-btn active" data-view="upload">Scannen</button>
+    <button class="nav-btn" data-view="list">Quittungen</button>
+    <button class="nav-btn" data-view="dashboard">Dashboard</button>
+  </nav>
+
+  <main>
+    <!-- Upload View -->
+    <section id="view-upload" class="view active">
+      <div class="upload-area" id="dropZone">
+        <div class="upload-icon">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </div>
+        <p class="upload-text">Quittung hier ablegen oder klicken zum Hochladen</p>
+        <p class="upload-hint">JPG, PNG, WEBP, BMP, TIFF - max. 10 MB</p>
+        <input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
+      </div>
+
+      <button class="camera-btn" id="cameraBtn">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </svg>
+        Kamera verwenden
+      </button>
+
+      <div id="processingIndicator" class="processing hidden">
+        <div class="spinner"></div>
+        <p>Quittung wird analysiert...</p>
+      </div>
+
+      <div id="scanResult" class="scan-result hidden">
+        <h2>Ergebnis</h2>
+        <div class="result-grid">
+          <div class="result-preview">
+            <img id="resultImage" src="" alt="Quittung">
+          </div>
+          <div class="result-details">
+            <div class="result-field">
+              <label>Kategorie</label>
+              <select id="resultCategory"></select>
+            </div>
+            <div class="result-field">
+              <label>Haendler</label>
+              <input type="text" id="resultVendor">
+            </div>
+            <div class="result-field">
+              <label>Betrag</label>
+              <input type="number" id="resultTotal" step="0.01">
+            </div>
+            <div class="result-field">
+              <label>MwSt</label>
+              <input type="number" id="resultTax" step="0.01">
+            </div>
+            <div class="result-field">
+              <label>Datum</label>
+              <input type="date" id="resultDate">
+            </div>
+            <div class="result-field">
+              <label>Notizen</label>
+              <textarea id="resultNotes" rows="2"></textarea>
+            </div>
+            <div class="result-actions">
+              <button class="btn btn-primary" id="saveResult">Speichern</button>
+              <button class="btn btn-secondary" id="discardResult">Verwerfen</button>
+            </div>
+          </div>
+        </div>
+        <details class="ocr-details">
+          <summary>Erkannter Text</summary>
+          <pre id="ocrText"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- List View -->
+    <section id="view-list" class="view">
+      <div class="filters">
+        <select id="filterCategory">
+          <option value="alle">Alle Kategorien</option>
+        </select>
+        <input type="date" id="filterFrom" placeholder="Von">
+        <input type="date" id="filterTo" placeholder="Bis">
+        <input type="text" id="filterSearch" placeholder="Suche...">
+        <button class="btn btn-secondary" id="exportCsv">CSV Export</button>
+      </div>
+
+      <div id="receiptList" class="receipt-list"></div>
+    </section>
+
+    <!-- Dashboard View -->
+    <section id="view-dashboard" class="view">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-value" id="statCount">0</span>
+          <span class="stat-label">Quittungen</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="statTotal">0,00</span>
+          <span class="stat-label">Gesamtbetrag</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value" id="statTax">0,00</span>
+          <span class="stat-label">MwSt gesamt</span>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h3>Ausgaben nach Kategorie</h3>
+          <div id="categoryChart" class="bar-chart"></div>
+        </div>
+        <div class="chart-card">
+          <h3>Monatliche Ausgaben</h3>
+          <div id="monthlyChart" class="bar-chart"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit Modal -->
+  <div id="editModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Quittung bearbeiten</h2>
+        <button class="modal-close" id="closeModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-preview">
+          <img id="editImage" src="" alt="Quittung">
+        </div>
+        <div class="modal-fields">
+          <input type="hidden" id="editId">
+          <div class="result-field">
+            <label>Kategorie</label>
+            <select id="editCategory"></select>
+          </div>
+          <div class="result-field">
+            <label>Haendler</label>
+            <input type="text" id="editVendor">
+          </div>
+          <div class="result-field">
+            <label>Betrag</label>
+            <input type="number" id="editTotal" step="0.01">
+          </div>
+          <div class="result-field">
+            <label>MwSt</label>
+            <input type="number" id="editTax" step="0.01">
+          </div>
+          <div class="result-field">
+            <label>Datum</label>
+            <input type="date" id="editDate">
+          </div>
+          <div class="result-field">
+            <label>Notizen</label>
+            <textarea id="editNotes" rows="3"></textarea>
+          </div>
+          <div class="result-actions">
+            <button class="btn btn-primary" id="saveEdit">Speichern</button>
+            <button class="btn btn-danger" id="deleteReceipt">Loeschen</button>
+          </div>
+        </div>
+      </div>
+      <details class="ocr-details">
+        <summary>Erkannter Text</summary>
+        <pre id="editOcrText"></pre>
+      </details>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
