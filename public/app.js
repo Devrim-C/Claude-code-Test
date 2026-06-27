@@ -1,339 +1,252 @@
-const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => document.querySelectorAll(sel);
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
 
-let categories = [];
-let currentScanId = null;
+const typLabels = { quittungen: 'Quittung', bankauszuege: 'Bankauszug', fahrtrechnungen: 'Fahrtrechnung' };
+
+function toast(msg) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function formatEuro(n) {
+  return (n || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+}
 
 // Navigation
-$$('.nav-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    $$('.nav-btn').forEach(b => b.classList.remove('active'));
-    $$('.view').forEach(v => v.classList.remove('active'));
-    btn.classList.add('active');
-    $(`#view-${btn.dataset.view}`).classList.add('active');
-
-    if (btn.dataset.view === 'list') loadReceipts();
-    if (btn.dataset.view === 'dashboard') loadStats();
+$$('.nav-link').forEach(link => {
+  link.addEventListener('click', e => {
+    e.preventDefault();
+    const section = link.dataset.section;
+    $$('.section').forEach(s => s.classList.remove('active'));
+    $$('.nav-link').forEach(l => l.classList.remove('active'));
+    $(`#${section}`).classList.add('active');
+    link.classList.add('active');
+    if (section === 'zeitstrahl') loadZeitstrahl();
+    if (section === 'uebersicht') loadDashboard();
   });
 });
 
-// Toast
-function showToast(msg, duration = 3000) {
-  const toast = $('#toast');
-  toast.textContent = msg;
-  toast.classList.remove('hidden');
-  setTimeout(() => toast.classList.add('hidden'), duration);
-}
+// Upload
+$$('.drop-zone').forEach(zone => {
+  const typ = zone.id.replace('drop-', '');
 
-// Load categories
-async function loadCategories() {
-  const res = await fetch('/api/categories');
-  categories = await res.json();
-
-  [('#resultCategory'), ('#editCategory'), ('#filterCategory')].forEach(sel => {
-    const el = $(sel);
-    if (!el) return;
-    if (sel === '#filterCategory') {
-      el.innerHTML = '<option value="alle">Alle Kategorien</option>';
-    } else {
-      el.innerHTML = '';
-    }
-    categories.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c.key;
-      opt.textContent = c.label;
-      el.appendChild(opt);
-    });
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('dragover');
+    uploadFiles(typ, e.dataTransfer.files);
   });
-}
 
-// Upload handling
-const dropZone = $('#dropZone');
-const fileInput = $('#fileInput');
-
-dropZone.addEventListener('click', () => fileInput.click());
-$('#cameraBtn').addEventListener('click', () => {
-  fileInput.setAttribute('capture', 'environment');
-  fileInput.click();
+  zone.querySelector('.file-input').addEventListener('change', e => {
+    uploadFiles(typ, e.target.files);
+    e.target.value = '';
+  });
 });
 
-dropZone.addEventListener('dragover', e => {
-  e.preventDefault();
-  dropZone.classList.add('dragover');
-});
-
-dropZone.addEventListener('dragleave', () => {
-  dropZone.classList.remove('dragover');
-});
-
-dropZone.addEventListener('drop', e => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  if (e.dataTransfer.files.length) processFile(e.dataTransfer.files[0]);
-});
-
-fileInput.addEventListener('change', () => {
-  if (fileInput.files.length) processFile(fileInput.files[0]);
-  fileInput.value = '';
-});
-
-async function processFile(file) {
-  if (!file.type.startsWith('image/')) {
-    showToast('Bitte nur Bilddateien hochladen');
-    return;
-  }
-
-  $('#processingIndicator').classList.remove('hidden');
-  $('#scanResult').classList.add('hidden');
-
-  const formData = new FormData();
-  formData.append('receipt', file);
+async function uploadFiles(typ, files) {
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append('dateien', f);
 
   try {
-    const res = await fetch('/api/upload', { method: 'POST', body: formData });
-    if (!res.ok) throw new Error('Upload fehlgeschlagen');
+    const res = await fetch(`/api/upload/${typ}`, { method: 'POST', body: fd });
     const data = await res.json();
-
-    currentScanId = data.id;
-    $('#resultImage').src = `/uploads/${data.filename}`;
-    $('#resultCategory').value = data.category;
-    $('#resultVendor').value = data.vendor || '';
-    $('#resultTotal').value = data.total || '';
-    $('#resultTax').value = data.tax || '';
-    $('#resultDate').value = data.receipt_date || '';
-    $('#resultNotes').value = '';
-    $('#ocrText').textContent = data.ocr_text;
-
-    $('#processingIndicator').classList.add('hidden');
-    $('#scanResult').classList.remove('hidden');
-    showToast(`Kategorie: ${data.category_label}`);
-  } catch (err) {
-    $('#processingIndicator').classList.add('hidden');
-    showToast('Fehler beim Verarbeiten der Quittung');
-    console.error(err);
+    if (data.success) {
+      toast(`${data.anzahl} Beleg(e) hochgeladen`);
+      loadCounts();
+    } else {
+      toast(data.error || 'Fehler beim Upload');
+    }
+  } catch {
+    toast('Netzwerkfehler');
   }
 }
 
-// Save scan result
-$('#saveResult').addEventListener('click', async () => {
-  if (!currentScanId) return;
+async function loadCounts() {
+  try {
+    const res = await fetch('/api/belege/count');
+    const data = await res.json();
+    for (const typ of ['quittungen', 'bankauszuege', 'fahrtrechnungen']) {
+      $(`#count-${typ}`).textContent = `${data[typ]} Belege`;
+    }
+  } catch {}
+}
+
+// Zeitstrahl
+let filterTimeout;
+$$('#filter-typ, #filter-von, #filter-bis, #filter-suche').forEach(el => {
+  el.addEventListener('input', () => {
+    clearTimeout(filterTimeout);
+    filterTimeout = setTimeout(loadZeitstrahl, 300);
+  });
+});
+
+async function loadZeitstrahl() {
+  const params = new URLSearchParams();
+  const typ = $('#filter-typ').value;
+  const suche = $('#filter-suche').value;
+  const von = $('#filter-von').value;
+  const bis = $('#filter-bis').value;
+  if (typ) params.set('typ', typ);
+  if (suche) params.set('suche', suche);
+  if (von) params.set('von', von);
+  if (bis) params.set('bis', bis);
 
   try {
-    const res = await fetch(`/api/receipts/${currentScanId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        category: $('#resultCategory').value,
-        vendor: $('#resultVendor').value,
-        total: parseFloat($('#resultTotal').value) || null,
-        tax: parseFloat($('#resultTax').value) || null,
-        receipt_date: $('#resultDate').value || null,
-        notes: $('#resultNotes').value
-      })
-    });
+    const res = await fetch('/api/belege?' + params);
+    const belege = await res.json();
+    renderZeitstrahl(belege);
+  } catch {}
+}
 
-    if (!res.ok) throw new Error('Speichern fehlgeschlagen');
-    showToast('Quittung gespeichert');
-    $('#scanResult').classList.add('hidden');
-    currentScanId = null;
-  } catch (err) {
-    showToast('Fehler beim Speichern');
-    console.error(err);
-  }
-});
+function parseDatum(d) {
+  if (!d) return null;
+  const parts = d.split('.');
+  if (parts.length === 3) return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  return d;
+}
 
-$('#discardResult').addEventListener('click', async () => {
-  if (currentScanId) {
-    await fetch(`/api/receipts/${currentScanId}`, { method: 'DELETE' });
-  }
-  $('#scanResult').classList.add('hidden');
-  currentScanId = null;
-});
-
-// Receipt list
-async function loadReceipts() {
-  const params = new URLSearchParams();
-  const cat = $('#filterCategory').value;
-  const from = $('#filterFrom').value;
-  const to = $('#filterTo').value;
-  const search = $('#filterSearch').value;
-
-  if (cat !== 'alle') params.set('category', cat);
-  if (from) params.set('from', from);
-  if (to) params.set('to', to);
-  if (search) params.set('search', search);
-
-  const res = await fetch(`/api/receipts?${params}`);
-  const receipts = await res.json();
-  const list = $('#receiptList');
-
-  if (receipts.length === 0) {
-    list.innerHTML = '<div class="empty-state"><p>Keine Quittungen gefunden</p><p>Scannen Sie Ihre erste Quittung!</p></div>';
+function renderZeitstrahl(belege) {
+  const container = $('#zeitstrahl-content');
+  if (!belege.length) {
+    container.innerHTML = '<div class="empty-state">Keine Belege vorhanden</div>';
     return;
   }
 
-  list.innerHTML = receipts.map(r => `
-    <div class="receipt-card" data-id="${r.id}">
-      <img class="receipt-thumb" src="/uploads/${r.filename}" alt="${r.vendor || 'Quittung'}" loading="lazy">
-      <div class="receipt-info">
-        <h3>${r.vendor || 'Unbekannt'}</h3>
-        <div class="receipt-meta">
-          <span class="category-badge">${r.category_label}</span>
-          ${r.receipt_date ? ` &middot; ${formatDate(r.receipt_date)}` : ''}
-        </div>
+  const groups = {};
+  belege.forEach(b => {
+    const key = b.datum ? b.datum.substring(3) : 'Ohne Datum';
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(b);
+  });
+
+  const sortedKeys = Object.keys(groups).sort((a, b) => {
+    if (a === 'Ohne Datum') return 1;
+    if (b === 'Ohne Datum') return -1;
+    const [ma, ya] = a.split('.');
+    const [mb, yb] = b.split('.');
+    return (yb + mb).localeCompare(ya + ma);
+  });
+
+  container.innerHTML = sortedKeys.map(key => `
+    <div class="month-group">
+      <h3>${key}</h3>
+      <div class="beleg-list">
+        ${groups[key].map(b => `
+          <div class="beleg-item ${b.typ}" data-id="${b.id}" onclick="openEdit('${b.id}')">
+            <span class="beleg-typ ${b.typ}">${typLabels[b.typ] || b.typ}</span>
+            <div class="beleg-info">
+              <div class="beleg-name">${b.haendler || b.originaler_name}</div>
+              <div class="beleg-meta">${b.datum || 'Kein Datum'} · ${b.originaler_name}</div>
+            </div>
+            <div class="beleg-betrag">${b.betrag ? formatEuro(b.betrag) : '—'}</div>
+          </div>
+        `).join('')}
       </div>
-      <div class="receipt-amount">${r.total != null ? formatCurrency(r.total) : '---'}</div>
     </div>
   `).join('');
-
-  $$('.receipt-card').forEach(card => {
-    card.addEventListener('click', () => openEditModal(receipts.find(r => r.id === card.dataset.id)));
-  });
 }
 
-function formatCurrency(val) {
-  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(val);
-}
+// Modal
+let currentBeleg = null;
 
-function formatDate(dateStr) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('de-DE');
-}
-
-// Filters
-['#filterCategory', '#filterFrom', '#filterTo'].forEach(sel => {
-  $(sel).addEventListener('change', loadReceipts);
-});
-
-let searchTimeout;
-$('#filterSearch').addEventListener('input', () => {
-  clearTimeout(searchTimeout);
-  searchTimeout = setTimeout(loadReceipts, 300);
-});
-
-// CSV Export
-$('#exportCsv').addEventListener('click', () => {
-  const params = new URLSearchParams();
-  params.set('format', 'csv');
-  const cat = $('#filterCategory').value;
-  const from = $('#filterFrom').value;
-  const to = $('#filterTo').value;
-
-  if (cat !== 'alle') params.set('category', cat);
-  if (from) params.set('from', from);
-  if (to) params.set('to', to);
-
-  window.open(`/api/export?${params}`, '_blank');
-});
-
-// Edit Modal
-function openEditModal(receipt) {
-  $('#editId').value = receipt.id;
-  $('#editImage').src = `/uploads/${receipt.filename}`;
-  $('#editCategory').value = receipt.category;
-  $('#editVendor').value = receipt.vendor || '';
-  $('#editTotal').value = receipt.total || '';
-  $('#editTax').value = receipt.tax || '';
-  $('#editDate').value = receipt.receipt_date || '';
-  $('#editNotes').value = receipt.notes || '';
-  $('#editOcrText').textContent = receipt.ocr_text || '';
-  $('#editModal').classList.remove('hidden');
-}
-
-$('#closeModal').addEventListener('click', () => {
-  $('#editModal').classList.add('hidden');
-});
-
-$('#editModal').addEventListener('click', e => {
-  if (e.target === $('#editModal')) $('#editModal').classList.add('hidden');
-});
-
-$('#saveEdit').addEventListener('click', async () => {
-  const id = $('#editId').value;
+window.openEdit = async function(id) {
   try {
-    const res = await fetch(`/api/receipts/${id}`, {
+    const res = await fetch('/api/belege');
+    const belege = await res.json();
+    currentBeleg = belege.find(b => b.id === id);
+    if (!currentBeleg) return;
+
+    $('#edit-id').value = currentBeleg.id;
+    $('#edit-haendler').value = currentBeleg.haendler || '';
+    $('#edit-beschreibung').value = currentBeleg.beschreibung || '';
+    $('#edit-betrag').value = currentBeleg.betrag || '';
+    $('#edit-mwst').value = currentBeleg.mwst || '';
+    $('#edit-datum').value = currentBeleg.datum || '';
+    $('#edit-notizen').value = currentBeleg.notizen || '';
+    $('#modal').classList.add('open');
+  } catch {}
+};
+
+$('#modal-close').addEventListener('click', () => $('#modal').classList.remove('open'));
+$('#modal').addEventListener('click', e => { if (e.target === $('#modal')) $('#modal').classList.remove('open'); });
+
+$('#edit-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = $('#edit-id').value;
+  try {
+    await fetch(`/api/belege/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        category: $('#editCategory').value,
-        vendor: $('#editVendor').value,
-        total: parseFloat($('#editTotal').value) || null,
-        tax: parseFloat($('#editTax').value) || null,
-        receipt_date: $('#editDate').value || null,
-        notes: $('#editNotes').value
+        haendler: $('#edit-haendler').value,
+        beschreibung: $('#edit-beschreibung').value,
+        betrag: parseFloat($('#edit-betrag').value) || 0,
+        mwst: parseFloat($('#edit-mwst').value) || 0,
+        datum: $('#edit-datum').value,
+        notizen: $('#edit-notizen').value
       })
     });
-    if (!res.ok) throw new Error('Speichern fehlgeschlagen');
-    showToast('Aenderungen gespeichert');
-    $('#editModal').classList.add('hidden');
-    loadReceipts();
-  } catch (err) {
-    showToast('Fehler beim Speichern');
-    console.error(err);
+    toast('Beleg gespeichert');
+    $('#modal').classList.remove('open');
+    loadZeitstrahl();
+    loadCounts();
+  } catch {
+    toast('Fehler beim Speichern');
   }
 });
 
-$('#deleteReceipt').addEventListener('click', async () => {
-  const id = $('#editId').value;
-  if (!confirm('Quittung wirklich loeschen?')) return;
-
+$('#btn-delete').addEventListener('click', async () => {
+  const id = $('#edit-id').value;
+  if (!confirm('Beleg wirklich löschen?')) return;
   try {
-    await fetch(`/api/receipts/${id}`, { method: 'DELETE' });
-    showToast('Quittung geloescht');
-    $('#editModal').classList.add('hidden');
-    loadReceipts();
-  } catch (err) {
-    showToast('Fehler beim Loeschen');
-    console.error(err);
+    await fetch(`/api/belege/${id}`, { method: 'DELETE' });
+    toast('Beleg gelöscht');
+    $('#modal').classList.remove('open');
+    loadZeitstrahl();
+    loadCounts();
+  } catch {
+    toast('Fehler beim Löschen');
   }
 });
 
 // Dashboard
-async function loadStats() {
-  const res = await fetch('/api/stats');
-  const stats = await res.json();
+async function loadDashboard() {
+  try {
+    const res = await fetch('/api/dashboard');
+    const data = await res.json();
 
-  $('#statCount').textContent = stats.overall.count;
-  $('#statTotal').textContent = formatCurrency(stats.overall.total_amount);
-  $('#statTax').textContent = formatCurrency(stats.overall.total_tax);
+    $('#stat-anzahl').textContent = data.stats.anzahl;
+    $('#stat-betrag').textContent = formatEuro(data.stats.gesamtbetrag);
+    $('#stat-mwst').textContent = formatEuro(data.stats.gesamtmwst);
 
-  const categoryChart = $('#categoryChart');
-  if (stats.by_category.length === 0) {
-    categoryChart.innerHTML = '<div class="empty-state">Noch keine Daten</div>';
-  } else {
-    const maxAmount = Math.max(...stats.by_category.map(c => c.total_amount), 1);
-    categoryChart.innerHTML = stats.by_category.map(c => `
+    const maxTyp = Math.max(...data.nachTyp.map(t => t.betrag), 1);
+    $('#chart-typ').innerHTML = data.nachTyp.map(t => `
       <div class="bar-row">
-        <span class="bar-label">${c.category_label}</span>
-        <div class="bar-track">
-          <div class="bar-fill" style="width: ${(c.total_amount / maxAmount) * 100}%"></div>
-        </div>
-        <span class="bar-value">${formatCurrency(c.total_amount)}</span>
+        <div class="bar-label">${typLabels[t.typ] || t.typ}</div>
+        <div class="bar-track"><div class="bar-fill ${t.typ}" style="width:${(t.betrag/maxTyp*100)}%">${t.anzahl}</div></div>
+        <div class="bar-value">${formatEuro(t.betrag)}</div>
       </div>
-    `).join('');
-  }
+    `).join('') || '<div class="empty-state">Keine Daten</div>';
 
-  const monthlyChart = $('#monthlyChart');
-  if (stats.monthly.length === 0) {
-    monthlyChart.innerHTML = '<div class="empty-state">Noch keine Daten</div>';
-  } else {
-    const maxMonthly = Math.max(...stats.monthly.map(m => m.total_amount), 1);
-    monthlyChart.innerHTML = stats.monthly.map(m => {
-      const [y, mo] = m.month.split('-');
-      const label = `${mo}/${y}`;
-      return `
-        <div class="bar-row">
-          <span class="bar-label">${label}</span>
-          <div class="bar-track">
-            <div class="bar-fill" style="width: ${(m.total_amount / maxMonthly) * 100}%"></div>
-          </div>
-          <span class="bar-value">${formatCurrency(m.total_amount)}</span>
-        </div>
-      `;
-    }).join('');
-  }
+    const maxMonat = Math.max(...data.nachMonat.map(m => m.betrag), 1);
+    $('#chart-monat').innerHTML = data.nachMonat.map(m => `
+      <div class="bar-row">
+        <div class="bar-label">${m.monat}</div>
+        <div class="bar-track"><div class="bar-fill monat" style="width:${(m.betrag/maxMonat*100)}%">${m.anzahl}</div></div>
+        <div class="bar-value">${formatEuro(m.betrag)}</div>
+      </div>
+    `).join('') || '<div class="empty-state">Keine Daten</div>';
+  } catch {}
 }
 
+$('#btn-export').addEventListener('click', () => {
+  window.location.href = '/api/export/csv';
+});
+
 // Init
-loadCategories();
+loadCounts();
