@@ -1,3 +1,6 @@
 node_modules/
 uploads/
 receipts.db
+taxi_tax.db
+taxi_tax.db-shm
+taxi_tax.db-wal
