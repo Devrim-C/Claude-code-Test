@@ -1,7 +1,7 @@
 {
-  "name": "receipt-scanner",
+  "name": "taxi-tax-app",
   "version": "1.0.0",
-  "description": "Quittungsscanner mit automatischer Kategorisierung für die Buchhaltung",
+  "description": "Steuererklärung für Taxifahrer - Belege sortieren und verwalten",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -11,7 +11,6 @@
     "better-sqlite3": "^9.4.3",
     "express": "^4.18.2",
     "multer": "^1.4.5-lts.1",
-    "node-tesseract-ocr": "^2.2.1",
     "uuid": "^9.0.0"
   }
 }
