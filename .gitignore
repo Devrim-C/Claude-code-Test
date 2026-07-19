@@ -1,3 +1,6 @@
 node_modules/
 uploads/
 receipts.db
+artworks.db
+artworks.db-*
+.env
