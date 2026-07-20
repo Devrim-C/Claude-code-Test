@@ -1,373 +1,307 @@
-const express = require('express');
-const multer = require('multer');
+/**
+ * Mira Solveig – Kunst-Landingpage
+ * Express-Server mit SQLite-Datenhaltung, generierten SVG-Kunstwerken
+ * und Stripe-Checkout (mit Demo-Modus, falls kein Stripe-Key gesetzt ist).
+ */
+
 const path = require('path');
-const fs = require('fs');
-const { v4: uuidv4 } = require('uuid');
-const tesseract = require('node-tesseract-ocr');
+const express = require('express');
 const Database = require('better-sqlite3');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const PUBLIC_DIR = path.join(__dirname, 'public');
 
-const uploadsDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir);
+// --- Stripe (optional) ------------------------------------------------------
+// Ohne STRIPE_SECRET_KEY läuft die Seite im Demo-Modus: Der Checkout
+// simuliert eine erfolgreiche Zahlung, damit alles ohne Konto testbar ist.
+const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+let stripe = null;
+if (STRIPE_SECRET_KEY) {
+  stripe = require('stripe')(STRIPE_SECRET_KEY);
+  console.log('[stripe] Live-Checkout aktiv.');
+} else {
+  console.log('[stripe] Kein STRIPE_SECRET_KEY gesetzt – Demo-Checkout aktiv.');
+}
 
-const db = new Database(path.join(__dirname, 'receipts.db'));
+// --- Datenbank --------------------------------------------------------------
+const db = new Database(path.join(__dirname, 'artworks.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
-  CREATE TABLE IF NOT EXISTS receipts (
-    id TEXT PRIMARY KEY,
-    filename TEXT NOT NULL,
-    original_name TEXT NOT NULL,
-    ocr_text TEXT,
-    category TEXT,
-    vendor TEXT,
-    total REAL,
-    tax REAL,
-    receipt_date TEXT,
-    notes TEXT DEFAULT '',
+  CREATE TABLE IF NOT EXISTS artworks (
+    id INTEGER PRIMARY KEY,
+    slug TEXT UNIQUE,
+    title TEXT NOT NULL,
+    year INTEGER,
+    technique TEXT,
+    dimensions TEXT,
+    description TEXT,
+    price_cents INTEGER NOT NULL,
+    palette TEXT,          -- JSON-Array mit Pastellfarben
+    status TEXT DEFAULT 'available'  -- available | sold
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY,
+    session_id TEXT,
+    email TEXT,
+    total_cents INTEGER,
+    items TEXT,            -- JSON
+    status TEXT DEFAULT 'pending',   -- pending | paid
     created_at TEXT DEFAULT (datetime('now'))
-  )
+  );
 `);
 
-const storage = multer.diskStorage({
-  destination: uploadsDir,
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${uuidv4()}${ext}`);
+// --- Platzhalter-Kunstwerke (Seed) -----------------------------------------
+const SEED = [
+  {
+    slug: 'bluehende-stille', title: 'Blühende Stille', year: 2024,
+    technique: 'Acryl & Öl auf Leinwand', dimensions: '120 × 90 cm',
+    description: 'Weiche Farbwolken, die sich wie ein leiser Atemzug über die Leinwand legen.',
+    price_cents: 240000, palette: ['#ffd6e8', '#c8e7ff', '#fff3c4', '#d7c4ff']
+  },
+  {
+    slug: 'zuckerwatte-horizont', title: 'Zuckerwatte-Horizont', year: 2024,
+    technique: 'Acryl auf Leinwand', dimensions: '100 × 100 cm',
+    description: 'Ein Sonnenuntergang aus Erinnerung – kandiert, überzeichnet, glücklich.',
+    price_cents: 185000, palette: ['#ffc9de', '#ffe1a8', '#bde0fe', '#caffbf']
+  },
+  {
+    slug: 'traum-in-mint', title: 'Traum in Mint', year: 2023,
+    technique: 'Mischtechnik auf Holz', dimensions: '80 × 60 cm',
+    description: 'Kühle Minttöne treffen auf ein warmes Pfirsich-Flüstern.',
+    price_cents: 132000, palette: ['#b8f2e6', '#ffd6a5', '#e4c1f9', '#a0e7e5']
+  },
+  {
+    slug: 'lavendel-echo', title: 'Lavendel-Echo', year: 2024,
+    technique: 'Öl auf Leinwand', dimensions: '90 × 120 cm',
+    description: 'Formen, die nachhallen wie ein Lied, das man fast vergessen hat.',
+    price_cents: 210000, palette: ['#d7c4ff', '#ffd6e8', '#bde0fe', '#fff3c4']
+  },
+  {
+    slug: 'pfirsich-galaxie', title: 'Pfirsich-Galaxie', year: 2023,
+    technique: 'Acryl & Sprühfarbe', dimensions: '150 × 110 cm',
+    description: 'Eine ganze Galaxie in Pfirsich, Rosé und einem Hauch Türkis.',
+    price_cents: 295000, palette: ['#ffd6a5', '#ffadad', '#a0c4ff', '#bdb2ff']
+  },
+  {
+    slug: 'sanfte-rebellion', title: 'Sanfte Rebellion', year: 2024,
+    technique: 'Acryl auf Leinwand', dimensions: '110 × 110 cm',
+    description: 'Laut in der Farbe, zärtlich im Ton – ein Widerspruch, der funktioniert.',
+    price_cents: 168000, palette: ['#caffbf', '#ffc6ff', '#fdffb6', '#9bf6ff']
+  },
+  {
+    slug: 'morgenkoralle', title: 'Morgenkoralle', year: 2022,
+    technique: 'Aquarell & Gouache', dimensions: '70 × 50 cm',
+    description: 'Das erste Licht, aufgefangen in Korall- und Himmelstönen.',
+    price_cents: 98000, palette: ['#ffb5a7', '#fcd5ce', '#a2d2ff', '#cddafd']
+  },
+  {
+    slug: 'wolkenkuss', title: 'Wolkenkuss', year: 2024,
+    technique: 'Öl auf Leinwand', dimensions: '130 × 95 cm',
+    description: 'Zwei Farbfelder, die sich berühren, ohne sich je ganz zu vermischen.',
+    price_cents: 224000, palette: ['#bde0fe', '#ffc8dd', '#e2c2ff', '#fff0b3'],
+    status: 'sold'
   }
-});
-const upload = multer({
-  storage,
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|gif|webp|bmp|tiff/;
-    if (allowed.test(path.extname(file.originalname).toLowerCase())) {
-      cb(null, true);
-    } else {
-      cb(new Error('Nur Bilddateien sind erlaubt'));
+];
+
+const count = db.prepare('SELECT COUNT(*) AS c FROM artworks').get().c;
+if (count === 0) {
+  const insert = db.prepare(`
+    INSERT INTO artworks (slug, title, year, technique, dimensions, description, price_cents, palette, status)
+    VALUES (@slug, @title, @year, @technique, @dimensions, @description, @price_cents, @palette, @status)
+  `);
+  const tx = db.transaction((rows) => {
+    for (const r of rows) {
+      insert.run({ ...r, palette: JSON.stringify(r.palette), status: r.status || 'available' });
     }
+  });
+  tx(SEED);
+  console.log(`[db] ${SEED.length} Platzhalter-Kunstwerke eingefügt.`);
+}
+
+// --- Helpers ----------------------------------------------------------------
+function serializeArtwork(row) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    year: row.year,
+    technique: row.technique,
+    dimensions: row.dimensions,
+    description: row.description,
+    price_cents: row.price_cents,
+    price: (row.price_cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }),
+    palette: JSON.parse(row.palette || '[]'),
+    status: row.status,
+    image: `/art/${row.id}.svg`
+  };
+}
+
+// Deterministischer Pseudo-Zufall pro Seed
+function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Generiert eine abstrakte, maximalistische Pastell-Komposition als SVG
+function generateArtSVG(id, palette) {
+  const rand = mulberry32(id * 9973 + 7);
+  const pick = () => palette[Math.floor(rand() * palette.length)];
+  const W = 800, H = 800;
+  let defs = '';
+  let shapes = '';
+
+  // Weicher Farbverlauf als Hintergrund
+  const g1 = pick(), g2 = pick();
+  defs += `<radialGradient id="bg${id}" cx="${(30 + rand() * 40).toFixed(0)}%" cy="${(30 + rand() * 40).toFixed(0)}%" r="80%">
+      <stop offset="0%" stop-color="${g1}"/>
+      <stop offset="100%" stop-color="${g2}"/>
+    </radialGradient>`;
+  shapes += `<rect width="${W}" height="${H}" fill="url(#bg${id})"/>`;
+
+  // Große organische Blobs
+  const blobCount = 4 + Math.floor(rand() * 4);
+  for (let i = 0; i < blobCount; i++) {
+    const cx = rand() * W, cy = rand() * H;
+    const r = 90 + rand() * 220;
+    shapes += `<circle cx="${cx.toFixed(0)}" cy="${cy.toFixed(0)}" r="${r.toFixed(0)}" fill="${pick()}" opacity="${(0.35 + rand() * 0.4).toFixed(2)}"/>`;
   }
+
+  // Wellige Bänder
+  const bandCount = 2 + Math.floor(rand() * 3);
+  for (let i = 0; i < bandCount; i++) {
+    const y = rand() * H;
+    const amp = 40 + rand() * 120;
+    const d = `M0 ${y.toFixed(0)} C ${W * 0.25} ${(y - amp).toFixed(0)}, ${W * 0.5} ${(y + amp).toFixed(0)}, ${W} ${y.toFixed(0)} L ${W} ${H} L 0 ${H} Z`;
+    shapes += `<path d="${d}" fill="${pick()}" opacity="${(0.25 + rand() * 0.35).toFixed(2)}"/>`;
+  }
+
+  // Kleine Punkte / Konfetti
+  const dotCount = 20 + Math.floor(rand() * 30);
+  for (let i = 0; i < dotCount; i++) {
+    shapes += `<circle cx="${(rand() * W).toFixed(0)}" cy="${(rand() * H).toFixed(0)}" r="${(4 + rand() * 14).toFixed(0)}" fill="${pick()}" opacity="${(0.4 + rand() * 0.5).toFixed(2)}"/>`;
+  }
+
+  // Weichzeichner-Filter für malerische Wirkung
+  defs += `<filter id="soft${id}"><feGaussianBlur stdDeviation="6"/></filter>`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+    <defs>${defs}</defs>
+    <g filter="url(#soft${id})">${shapes}</g>
+  </svg>`;
+}
+
+// --- Stripe Webhook (muss VOR express.json stehen, Raw-Body!) ---------------
+app.post('/api/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  if (!stripe || !STRIPE_WEBHOOK_SECRET) return res.json({ received: true, demo: true });
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], STRIPE_WEBHOOK_SECRET);
+  } catch (err) {
+    console.error('[stripe] Webhook-Signatur ungültig:', err.message);
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+  if (event.type === 'checkout.session.completed') {
+    markOrderPaid(event.data.object.id);
+  }
+  res.json({ received: true });
 });
 
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(uploadsDir));
+app.use(express.static(PUBLIC_DIR));
 
-const CATEGORIES = {
-  lebensmittel: {
-    label: 'Lebensmittel',
-    keywords: ['rewe', 'aldi', 'lidl', 'edeka', 'penny', 'netto', 'kaufland', 'dm', 'rossmann',
-      'supermarkt', 'lebensmittel', 'obst', 'gemüse', 'milch', 'brot', 'fleisch', 'käse',
-      'getränk', 'wasser', 'saft', 'bio', 'frisch', 'backwaren', 'molkerei', 'migros', 'coop',
-      'spar', 'hofer', 'billa', 'denner']
-  },
-  restaurant: {
-    label: 'Restaurant & Gastronomie',
-    keywords: ['restaurant', 'gaststätte', 'pizzeria', 'café', 'cafe', 'bistro', 'imbiss',
-      'lieferservice', 'mcdonalds', 'burger king', 'subway', 'kebab', 'döner', 'sushi',
-      'trinkgeld', 'speisen', 'getränke', 'menü', 'tisch', 'bedienung', 'gasthof', 'kneipe',
-      'bar', 'starbucks']
-  },
-  buero: {
-    label: 'Bürobedarf',
-    keywords: ['büro', 'office', 'papier', 'drucker', 'toner', 'stift', 'ordner', 'tinte',
-      'kopierpapier', 'briefumschlag', 'hefter', 'staples', 'viking', 'bürobedarf',
-      'schreibwaren', 'kugelschreiber', 'notizblock', 'aktenvernichter', 'locher']
-  },
-  reise: {
-    label: 'Reise & Transport',
-    keywords: ['tankstelle', 'benzin', 'diesel', 'tank', 'aral', 'shell', 'esso', 'total',
-      'jet', 'hotel', 'übernachtung', 'flug', 'bahn', 'ticket', 'fahrkarte', 'mietwagen',
-      'taxi', 'uber', 'parking', 'parkhaus', 'maut', 'autobahn', 'db', 'deutsche bahn',
-      'lufthansa', 'reise', 'reisekosten', 'kilometerstand', 'tanken', 'liter', 'super']
-  },
-  telekommunikation: {
-    label: 'Telekommunikation & Internet',
-    keywords: ['telekom', 'vodafone', 'o2', 'mobilfunk', 'internet', 'telefon', 'handy',
-      'smartphone', 'tablet', 'dsl', 'glasfaser', 'tarif', 'flatrate', 'datenvolumen',
-      'roaming', '1&1', 'congstar', 'swisscom', 'a1']
-  },
-  versicherung: {
-    label: 'Versicherung',
-    keywords: ['versicherung', 'police', 'beitrag', 'prämie', 'haftpflicht', 'kasko',
-      'krankenversicherung', 'allianz', 'axa', 'ergo', 'huk', 'generali', 'zurich']
-  },
-  miete: {
-    label: 'Miete & Nebenkosten',
-    keywords: ['miete', 'nebenkosten', 'strom', 'gas', 'heizung', 'wasser', 'abwasser',
-      'müllgebühr', 'grundsteuer', 'hausgeld', 'betriebskosten', 'stadtwerke', 'eon',
-      'rwe', 'vattenfall', 'engie']
-  },
-  it: {
-    label: 'IT & Software',
-    keywords: ['software', 'lizenz', 'cloud', 'hosting', 'domain', 'server', 'amazon web',
-      'aws', 'azure', 'google cloud', 'microsoft', 'adobe', 'antivirus', 'backup',
-      'hardware', 'computer', 'laptop', 'monitor', 'tastatur', 'maus', 'kabel', 'usb',
-      'festplatte', 'ssd', 'ram', 'apple', 'dell', 'lenovo', 'mediamarkt', 'saturn']
-  },
-  gesundheit: {
-    label: 'Gesundheit',
-    keywords: ['apotheke', 'arzt', 'praxis', 'medikament', 'rezept', 'zahnarzt', 'optiker',
-      'brille', 'kontaktlinsen', 'physiotherapie', 'krankenhaus', 'labor', 'sanitätshaus']
-  },
-  sonstiges: {
-    label: 'Sonstiges',
-    keywords: []
-  }
-};
+// --- API --------------------------------------------------------------------
+app.get('/api/artworks', (req, res) => {
+  const rows = db.prepare('SELECT * FROM artworks ORDER BY id').all();
+  res.json(rows.map(serializeArtwork));
+});
 
-function categorizeReceipt(text) {
-  const lower = text.toLowerCase();
-  let bestCategory = 'sonstiges';
-  let bestScore = 0;
+app.get('/api/artworks/:slug', (req, res) => {
+  const row = db.prepare('SELECT * FROM artworks WHERE slug = ?').get(req.params.slug);
+  if (!row) return res.status(404).json({ error: 'Kunstwerk nicht gefunden.' });
+  res.json(serializeArtwork(row));
+});
 
-  for (const [key, { keywords }] of Object.entries(CATEGORIES)) {
-    if (key === 'sonstiges') continue;
-    let score = 0;
-    for (const kw of keywords) {
-      if (lower.includes(kw)) score++;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      bestCategory = key;
-    }
+app.get('/art/:id.svg', (req, res) => {
+  const row = db.prepare('SELECT * FROM artworks WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).send('not found');
+  const svg = generateArtSVG(row.id, JSON.parse(row.palette || '["#ffd6e8"]'));
+  res.set('Content-Type', 'image/svg+xml');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.send(svg);
+});
+
+// Checkout: validiert die Artikel serverseitig anhand der DB-Preise
+app.post('/api/checkout', async (req, res) => {
+  const requested = Array.isArray(req.body.items) ? req.body.items : [];
+  if (requested.length === 0) return res.status(400).json({ error: 'Warenkorb ist leer.' });
+
+  const lineItems = [];
+  const orderItems = [];
+  let total = 0;
+  for (const item of requested) {
+    const row = db.prepare('SELECT * FROM artworks WHERE id = ?').get(Number(item.id));
+    if (!row) return res.status(400).json({ error: `Unbekanntes Werk (${item.id}).` });
+    if (row.status === 'sold') return res.status(409).json({ error: `„${row.title}" ist bereits verkauft.` });
+    total += row.price_cents;
+    orderItems.push({ id: row.id, title: row.title, price_cents: row.price_cents });
+    lineItems.push({
+      price_data: {
+        currency: 'eur',
+        product_data: { name: row.title, description: `${row.technique}, ${row.dimensions}` },
+        unit_amount: row.price_cents
+      },
+      quantity: 1
+    });
   }
 
-  return bestCategory;
-}
-
-function extractTotal(text) {
-  const patterns = [
-    /(?:gesamt|summe|total|betrag|zu zahlen|endbetrag|brutto)[:\s]*(\d+[.,]\d{2})\s*(?:€|eur)?/i,
-    /(?:€|eur)\s*(\d+[.,]\d{2})/i,
-    /(\d+[.,]\d{2})\s*(?:€|eur)/i,
-  ];
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) return parseFloat(match[1].replace(',', '.'));
+  // Demo-Modus: ohne Stripe-Key sofort als bezahlt behandeln
+  if (!stripe) {
+    const info = db.prepare(
+      'INSERT INTO orders (session_id, total_cents, items, status) VALUES (?, ?, ?, ?)'
+    ).run('demo_' + Date.now(), total, JSON.stringify(orderItems), 'paid');
+    markSold(orderItems.map((i) => i.id));
+    return res.json({ demo: true, url: `/success.html?demo=1&order=${info.lastInsertRowid}` });
   }
-  const amounts = [...text.matchAll(/(\d+[.,]\d{2})/g)]
-    .map(m => parseFloat(m[1].replace(',', '.')))
-    .filter(n => n > 0 && n < 100000);
-  return amounts.length > 0 ? Math.max(...amounts) : null;
-}
-
-function extractTax(text) {
-  const patterns = [
-    /(?:mwst|ust|mehrwertsteuer|umsatzsteuer)[.:\s]*(\d+[.,]\d{2})/i,
-    /(?:19|7)[,%]\s*(\d+[.,]\d{2})/i,
-  ];
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) return parseFloat(match[1].replace(',', '.'));
-  }
-  return null;
-}
-
-function extractDate(text) {
-  const patterns = [
-    /(\d{2})[./](\d{2})[./](\d{4})/,
-    /(\d{2})[./](\d{2})[./](\d{2})/,
-    /(\d{4})-(\d{2})-(\d{2})/,
-  ];
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) {
-      if (match[0].includes('-')) return match[0];
-      const year = match[3].length === 2 ? `20${match[3]}` : match[3];
-      return `${year}-${match[2]}-${match[1]}`;
-    }
-  }
-  return null;
-}
-
-function extractVendor(text) {
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 2);
-  if (lines.length > 0) {
-    const candidate = lines[0].replace(/[^a-zA-ZäöüÄÖÜß\s&.-]/g, '').trim();
-    if (candidate.length >= 2 && candidate.length <= 60) return candidate;
-  }
-  return null;
-}
-
-app.post('/api/upload', upload.single('receipt'), async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Keine Datei hochgeladen' });
-
-  const id = path.parse(req.file.filename).name;
 
   try {
-    const text = await tesseract.recognize(req.file.path, {
-      lang: 'deu+eng',
-      oem: 1,
-      psm: 6,
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      line_items: lineItems,
+      success_url: `${BASE_URL}/success.html?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${BASE_URL}/#galerie`
     });
-
-    const category = categorizeReceipt(text);
-    const total = extractTotal(text);
-    const tax = extractTax(text);
-    const receiptDate = extractDate(text);
-    const vendor = extractVendor(text);
-
-    db.prepare(`
-      INSERT INTO receipts (id, filename, original_name, ocr_text, category, vendor, total, tax, receipt_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, req.file.filename, req.file.originalname, text, category, vendor, total, tax, receiptDate);
-
-    res.json({
-      id,
-      filename: req.file.filename,
-      ocr_text: text,
-      category,
-      category_label: CATEGORIES[category].label,
-      vendor,
-      total,
-      tax,
-      receipt_date: receiptDate
-    });
+    db.prepare('INSERT INTO orders (session_id, total_cents, items, status) VALUES (?, ?, ?, ?)')
+      .run(session.id, total, JSON.stringify(orderItems), 'pending');
+    res.json({ url: session.url });
   } catch (err) {
-    console.error('OCR-Fehler:', err);
-    res.status(500).json({ error: 'Fehler bei der Texterkennung' });
+    console.error('[stripe] Checkout-Fehler:', err.message);
+    res.status(500).json({ error: 'Checkout konnte nicht gestartet werden.' });
   }
 });
 
-app.get('/api/receipts', (req, res) => {
-  const { category, from, to, search } = req.query;
-  let sql = 'SELECT * FROM receipts WHERE 1=1';
-  const params = [];
+function markSold(ids) {
+  const stmt = db.prepare("UPDATE artworks SET status = 'sold' WHERE id = ?");
+  const tx = db.transaction((list) => list.forEach((id) => stmt.run(id)));
+  tx(ids);
+}
 
-  if (category && category !== 'alle') {
-    sql += ' AND category = ?';
-    params.push(category);
-  }
-  if (from) {
-    sql += ' AND receipt_date >= ?';
-    params.push(from);
-  }
-  if (to) {
-    sql += ' AND receipt_date <= ?';
-    params.push(to);
-  }
-  if (search) {
-    sql += ' AND (ocr_text LIKE ? OR vendor LIKE ? OR notes LIKE ?)';
-    const s = `%${search}%`;
-    params.push(s, s, s);
-  }
-
-  sql += ' ORDER BY created_at DESC';
-  const rows = db.prepare(sql).all(...params);
-
-  const enriched = rows.map(r => ({
-    ...r,
-    category_label: CATEGORIES[r.category]?.label || r.category
-  }));
-
-  res.json(enriched);
-});
-
-app.put('/api/receipts/:id', (req, res) => {
-  const { category, vendor, total, tax, receipt_date, notes } = req.body;
-  const receipt = db.prepare('SELECT * FROM receipts WHERE id = ?').get(req.params.id);
-  if (!receipt) return res.status(404).json({ error: 'Quittung nicht gefunden' });
-
-  db.prepare(`
-    UPDATE receipts SET category = ?, vendor = ?, total = ?, tax = ?, receipt_date = ?, notes = ?
-    WHERE id = ?
-  `).run(
-    category ?? receipt.category,
-    vendor ?? receipt.vendor,
-    total ?? receipt.total,
-    tax ?? receipt.tax,
-    receipt_date ?? receipt.receipt_date,
-    notes ?? receipt.notes,
-    req.params.id
-  );
-
-  const updated = db.prepare('SELECT * FROM receipts WHERE id = ?').get(req.params.id);
-  res.json({ ...updated, category_label: CATEGORIES[updated.category]?.label || updated.category });
-});
-
-app.delete('/api/receipts/:id', (req, res) => {
-  const receipt = db.prepare('SELECT * FROM receipts WHERE id = ?').get(req.params.id);
-  if (!receipt) return res.status(404).json({ error: 'Quittung nicht gefunden' });
-
-  const filepath = path.join(uploadsDir, receipt.filename);
-  if (fs.existsSync(filepath)) fs.unlinkSync(filepath);
-  db.prepare('DELETE FROM receipts WHERE id = ?').run(req.params.id);
-
-  res.json({ success: true });
-});
-
-app.get('/api/stats', (req, res) => {
-  const { from, to } = req.query;
-  let dateFilter = '';
-  const params = [];
-
-  if (from) { dateFilter += ' AND receipt_date >= ?'; params.push(from); }
-  if (to) { dateFilter += ' AND receipt_date <= ?'; params.push(to); }
-
-  const byCategory = db.prepare(`
-    SELECT category, COUNT(*) as count, COALESCE(SUM(total), 0) as total_amount
-    FROM receipts WHERE 1=1 ${dateFilter}
-    GROUP BY category ORDER BY total_amount DESC
-  `).all(...params);
-
-  const overall = db.prepare(`
-    SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as total_amount, COALESCE(SUM(tax), 0) as total_tax
-    FROM receipts WHERE 1=1 ${dateFilter}
-  `).get(...params);
-
-  const monthly = db.prepare(`
-    SELECT strftime('%Y-%m', receipt_date) as month,
-           COUNT(*) as count,
-           COALESCE(SUM(total), 0) as total_amount
-    FROM receipts WHERE receipt_date IS NOT NULL ${dateFilter}
-    GROUP BY month ORDER BY month DESC LIMIT 12
-  `).all(...params);
-
-  res.json({
-    by_category: byCategory.map(r => ({
-      ...r,
-      category_label: CATEGORIES[r.category]?.label || r.category
-    })),
-    overall,
-    monthly
-  });
-});
-
-app.get('/api/export', (req, res) => {
-  const { format, from, to, category } = req.query;
-  let sql = 'SELECT * FROM receipts WHERE 1=1';
-  const params = [];
-
-  if (category && category !== 'alle') { sql += ' AND category = ?'; params.push(category); }
-  if (from) { sql += ' AND receipt_date >= ?'; params.push(from); }
-  if (to) { sql += ' AND receipt_date <= ?'; params.push(to); }
-  sql += ' ORDER BY receipt_date ASC';
-
-  const rows = db.prepare(sql).all(...params);
-
-  if (format === 'csv') {
-    const header = 'Datum;Händler;Kategorie;Betrag;MwSt;Notizen\n';
-    const lines = rows.map(r =>
-      `${r.receipt_date || ''};${(r.vendor || '').replace(/;/g, ',')};${CATEGORIES[r.category]?.label || r.category};${r.total || ''};${r.tax || ''};${(r.notes || '').replace(/;/g, ',')}`
-    ).join('\n');
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="quittungen.csv"');
-    res.send('﻿' + header + lines);
-  } else {
-    res.json(rows.map(r => ({
-      ...r,
-      category_label: CATEGORIES[r.category]?.label || r.category
-    })));
-  }
-});
-
-app.get('/api/categories', (req, res) => {
-  res.json(Object.entries(CATEGORIES).map(([key, { label }]) => ({ key, label })));
-});
+function markOrderPaid(sessionId) {
+  const order = db.prepare('SELECT * FROM orders WHERE session_id = ?').get(sessionId);
+  if (!order) return;
+  db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(order.id);
+  const items = JSON.parse(order.items || '[]');
+  markSold(items.map((i) => i.id));
+}
 
 app.listen(PORT, () => {
-  console.log(`Quittungsscanner läuft auf http://localhost:${PORT}`);
+  console.log(`Mira Solveig läuft auf ${BASE_URL}`);
 });

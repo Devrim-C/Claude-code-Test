@@ -1,195 +1,165 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quittungsscanner - Buchhaltungshilfe</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mira Solveig · Malerei in Pastell</title>
+  <meta name="description" content="Mira Solveig – maximalistische Malerei in Pastell. Originalwerke ansehen und kaufen." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header>
-    <div class="header-content">
-      <h1>Quittungsscanner</h1>
-      <p>Quittungen scannen, automatisch kategorisieren, Buchhaltung vereinfachen</p>
-    </div>
+  <!-- dekorative Blobs im Hintergrund -->
+  <div class="bg-blobs" aria-hidden="true">
+    <span class="blob b1"></span><span class="blob b2"></span>
+    <span class="blob b3"></span><span class="blob b4"></span>
+  </div>
+
+  <!-- Navigation -->
+  <header class="nav">
+    <a href="#top" class="logo">Mira&nbsp;Solveig</a>
+    <nav class="nav-links">
+      <a href="#ueber">Über</a>
+      <a href="#galerie">Galerie</a>
+      <a href="#ausstellungen">Ausstellungen</a>
+      <a href="#kontakt">Kontakt</a>
+    </nav>
+    <button id="cartBtn" class="cart-btn" aria-label="Warenkorb öffnen">
+      🛍️ <span id="cartCount" class="cart-count">0</span>
+    </button>
   </header>
 
-  <nav>
-    <button class="nav-btn active" data-view="upload">Scannen</button>
-    <button class="nav-btn" data-view="list">Quittungen</button>
-    <button class="nav-btn" data-view="dashboard">Dashboard</button>
-  </nav>
-
-  <main>
-    <!-- Upload View -->
-    <section id="view-upload" class="view active">
-      <div class="upload-area" id="dropZone">
-        <div class="upload-icon">
-          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="17 8 12 3 7 8"/>
-            <line x1="12" y1="3" x2="12" y2="15"/>
-          </svg>
-        </div>
-        <p class="upload-text">Quittung hier ablegen oder klicken zum Hochladen</p>
-        <p class="upload-hint">JPG, PNG, WEBP, BMP, TIFF - max. 10 MB</p>
-        <input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
+  <!-- Hero -->
+  <section id="top" class="hero">
+    <div class="hero-marquee" aria-hidden="true">
+      <span>Malerei · Pastell · Maximalismus · Originale · Farbe · Freude · </span>
+      <span>Malerei · Pastell · Maximalismus · Originale · Farbe · Freude · </span>
+    </div>
+    <div class="hero-inner">
+      <p class="hero-kicker">Zeitgenössische Malerei</p>
+      <h1 class="hero-title">Farbe,<br /><em>die dich</em><br />umarmt.</h1>
+      <p class="hero-lead">
+        Ich bin Mira – ich male Welten aus Zuckerwatte, Lavendel und Morgenlicht.
+        Große, laute, zärtliche Bilder für Menschen, die keine Angst vor Freude haben.
+      </p>
+      <div class="hero-cta">
+        <a href="#galerie" class="btn btn-primary">Werke entdecken</a>
+        <a href="#ueber" class="btn btn-ghost">Über die Künstlerin</a>
       </div>
+    </div>
+    <div class="hero-art">
+      <div class="hero-frame f1"></div>
+      <div class="hero-frame f2"></div>
+      <div class="hero-frame f3"></div>
+    </div>
+  </section>
 
-      <button class="camera-btn" id="cameraBtn">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-          <circle cx="12" cy="13" r="4"/>
-        </svg>
-        Kamera verwenden
-      </button>
+  <!-- Über -->
+  <section id="ueber" class="about">
+    <div class="about-portrait">
+      <div class="portrait-blob"></div>
+      <div class="portrait-badge">seit 2016 · Berlin</div>
+    </div>
+    <div class="about-text">
+      <h2 class="section-title">Hallo, ich bin <span class="hl">Mira Solveig</span>.</h2>
+      <p>
+        Meine Bilder entstehen aus dem Wunsch, das flüchtige Gefühl eines perfekten
+        Nachmittags festzuhalten – wenn das Licht weich wird und alles ein bisschen
+        zu schön ist, um wahr zu sein.
+      </p>
+      <p>
+        Ich arbeite in Schichten aus Acryl, Öl und Sprühfarbe. Pastell ist für mich
+        keine Zurückhaltung, sondern eine Einladung: näher kommen, verweilen, atmen.
+      </p>
+      <ul class="about-facts">
+        <li><strong>90+</strong><span>Werke</span></li>
+        <li><strong>14</strong><span>Ausstellungen</span></li>
+        <li><strong>7</strong><span>Länder</span></li>
+      </ul>
+    </div>
+  </section>
 
-      <div id="processingIndicator" class="processing hidden">
-        <div class="spinner"></div>
-        <p>Quittung wird analysiert...</p>
+  <!-- Galerie -->
+  <section id="galerie" class="gallery">
+    <div class="gallery-head">
+      <h2 class="section-title">Die <span class="hl">Werke</span></h2>
+      <p>Jedes Bild ist ein Unikat. Verfügbare Originale können direkt gekauft werden.</p>
+    </div>
+    <div id="galleryGrid" class="gallery-grid">
+      <div class="loading">Werke werden geladen…</div>
+    </div>
+  </section>
+
+  <!-- Ausstellungen -->
+  <section id="ausstellungen" class="shows">
+    <h2 class="section-title">Ausstellungen &amp; <span class="hl">Presse</span></h2>
+    <ul class="shows-list">
+      <li><span class="show-year">2025</span><span class="show-name">„Süßer Lärm" · Solo · Galerie Ostlicht, Berlin</span></li>
+      <li><span class="show-year">2024</span><span class="show-name">Art Pastel Fair · Amsterdam</span></li>
+      <li><span class="show-year">2024</span><span class="show-name">„Farbe als Sprache" · Gruppenschau · Wien</span></li>
+      <li><span class="show-year">2023</span><span class="show-name">Feature im <em>Kunstmagazin Prisma</em></span></li>
+    </ul>
+  </section>
+
+  <!-- Kontakt -->
+  <section id="kontakt" class="contact">
+    <div class="contact-card">
+      <h2 class="section-title">Bleib in <span class="hl">Farbe</span>.</h2>
+      <p>Fragen zu einem Werk, Auftragsarbeiten oder einfach Hallo sagen? Schreib mir.</p>
+      <form id="contactForm" class="contact-form">
+        <input type="text" name="name" placeholder="Dein Name" required />
+        <input type="email" name="email" placeholder="Deine E-Mail" required />
+        <textarea name="message" placeholder="Deine Nachricht…" rows="4" required></textarea>
+        <button type="submit" class="btn btn-primary">Absenden</button>
+        <p id="contactNote" class="form-note" hidden>Danke! Ich melde mich bald. 🌸</p>
+      </form>
+      <div class="socials">
+        <a href="#" aria-label="Instagram">Instagram</a>
+        <a href="#" aria-label="E-Mail">hallo@mirasolveig.art</a>
       </div>
+    </div>
+  </section>
 
-      <div id="scanResult" class="scan-result hidden">
-        <h2>Ergebnis</h2>
-        <div class="result-grid">
-          <div class="result-preview">
-            <img id="resultImage" src="" alt="Quittung">
-          </div>
-          <div class="result-details">
-            <div class="result-field">
-              <label>Kategorie</label>
-              <select id="resultCategory"></select>
-            </div>
-            <div class="result-field">
-              <label>Haendler</label>
-              <input type="text" id="resultVendor">
-            </div>
-            <div class="result-field">
-              <label>Betrag</label>
-              <input type="number" id="resultTotal" step="0.01">
-            </div>
-            <div class="result-field">
-              <label>MwSt</label>
-              <input type="number" id="resultTax" step="0.01">
-            </div>
-            <div class="result-field">
-              <label>Datum</label>
-              <input type="date" id="resultDate">
-            </div>
-            <div class="result-field">
-              <label>Notizen</label>
-              <textarea id="resultNotes" rows="2"></textarea>
-            </div>
-            <div class="result-actions">
-              <button class="btn btn-primary" id="saveResult">Speichern</button>
-              <button class="btn btn-secondary" id="discardResult">Verwerfen</button>
-            </div>
-          </div>
-        </div>
-        <details class="ocr-details">
-          <summary>Erkannter Text</summary>
-          <pre id="ocrText"></pre>
-        </details>
-      </div>
-    </section>
+  <footer class="footer">
+    <span>© <span id="year"></span> Mira Solveig</span>
+    <span class="footer-links"><a href="#">Impressum</a> · <a href="#">Datenschutz</a> · <a href="#">AGB</a></span>
+  </footer>
 
-    <!-- List View -->
-    <section id="view-list" class="view">
-      <div class="filters">
-        <select id="filterCategory">
-          <option value="alle">Alle Kategorien</option>
-        </select>
-        <input type="date" id="filterFrom" placeholder="Von">
-        <input type="date" id="filterTo" placeholder="Bis">
-        <input type="text" id="filterSearch" placeholder="Suche...">
-        <button class="btn btn-secondary" id="exportCsv">CSV Export</button>
+  <!-- Lightbox / Detailansicht -->
+  <div id="lightbox" class="lightbox" hidden>
+    <div class="lightbox-inner">
+      <button class="lightbox-close" id="lightboxClose" aria-label="Schließen">✕</button>
+      <div class="lightbox-img"><img id="lbImg" src="" alt="" /></div>
+      <div class="lightbox-info">
+        <h3 id="lbTitle"></h3>
+        <p id="lbMeta" class="lb-meta"></p>
+        <p id="lbDesc"></p>
+        <div class="lb-buy">
+          <span id="lbPrice" class="lb-price"></span>
+          <button id="lbAdd" class="btn btn-primary">In den Warenkorb</button>
+        </div>
+        <p id="lbSold" class="lb-sold" hidden>Bereits verkauft ♥</p>
       </div>
-
-      <div id="receiptList" class="receipt-list"></div>
-    </section>
-
-    <!-- Dashboard View -->
-    <section id="view-dashboard" class="view">
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span class="stat-value" id="statCount">0</span>
-          <span class="stat-label">Quittungen</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-value" id="statTotal">0,00</span>
-          <span class="stat-label">Gesamtbetrag</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-value" id="statTax">0,00</span>
-          <span class="stat-label">MwSt gesamt</span>
-        </div>
-      </div>
-
-      <div class="charts-grid">
-        <div class="chart-card">
-          <h3>Ausgaben nach Kategorie</h3>
-          <div id="categoryChart" class="bar-chart"></div>
-        </div>
-        <div class="chart-card">
-          <h3>Monatliche Ausgaben</h3>
-          <div id="monthlyChart" class="bar-chart"></div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <!-- Edit Modal -->
-  <div id="editModal" class="modal hidden">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>Quittung bearbeiten</h2>
-        <button class="modal-close" id="closeModal">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="modal-preview">
-          <img id="editImage" src="" alt="Quittung">
-        </div>
-        <div class="modal-fields">
-          <input type="hidden" id="editId">
-          <div class="result-field">
-            <label>Kategorie</label>
-            <select id="editCategory"></select>
-          </div>
-          <div class="result-field">
-            <label>Haendler</label>
-            <input type="text" id="editVendor">
-          </div>
-          <div class="result-field">
-            <label>Betrag</label>
-            <input type="number" id="editTotal" step="0.01">
-          </div>
-          <div class="result-field">
-            <label>MwSt</label>
-            <input type="number" id="editTax" step="0.01">
-          </div>
-          <div class="result-field">
-            <label>Datum</label>
-            <input type="date" id="editDate">
-          </div>
-          <div class="result-field">
-            <label>Notizen</label>
-            <textarea id="editNotes" rows="3"></textarea>
-          </div>
-          <div class="result-actions">
-            <button class="btn btn-primary" id="saveEdit">Speichern</button>
-            <button class="btn btn-danger" id="deleteReceipt">Loeschen</button>
-          </div>
-        </div>
-      </div>
-      <details class="ocr-details">
-        <summary>Erkannter Text</summary>
-        <pre id="editOcrText"></pre>
-      </details>
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- Warenkorb-Drawer -->
+  <div id="cartOverlay" class="cart-overlay" hidden></div>
+  <aside id="cartDrawer" class="cart-drawer" hidden aria-label="Warenkorb">
+    <div class="cart-header">
+      <h3>Dein Warenkorb</h3>
+      <button id="cartClose" class="lightbox-close" aria-label="Schließen">✕</button>
+    </div>
+    <div id="cartItems" class="cart-items"></div>
+    <div class="cart-footer">
+      <div class="cart-total"><span>Summe</span><strong id="cartTotal">0,00 €</strong></div>
+      <button id="checkoutBtn" class="btn btn-primary btn-block">Zur Kasse</button>
+      <p id="checkoutNote" class="form-note"></p>
+    </div>
+  </aside>
 
-  <script src="app.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>
