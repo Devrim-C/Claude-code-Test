@@ -1,3 +1,10 @@
 node_modules/
 uploads/
 receipts.db
+
+# Python / Trading-Bot
+__pycache__/
+*.pyc
+.env
+bot/.env
+.venv/
